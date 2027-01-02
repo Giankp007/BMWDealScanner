@@ -3,7 +3,7 @@ import { fetchListings, fetchDescription } from "./autoscout24.js";
 import { getSearches, getSeen, saveSeen, getBlockwords, cacheListing,
          getKleinCache, getPrices, savePrices, addPriceDrop,
          getHeartbeat, saveHeartbeat } from "./store.js";
-import { keyboard } from "./telegram.js";
+import { keyboard, escapeMd, bold } from "./telegram.js";
 
 // Preissenkung erst ab dieser Höhe melden (gegen Mikro-/Rundungs-Rauschen).
 const DROP_MIN_CHF = 100;
@@ -53,6 +53,13 @@ export function score(price, med) {
   return { discount, label: "🆕 Neu (über Markt)" };
 }
 
+// Abweichung vom Median: unter Median ist negativ ("−27 %"), darüber positiv.
+export function medianNote(discount) {
+  const pct = Math.round((discount || 0) * 100);
+  if (!pct) return "";
+  return "  (" + (pct > 0 ? "−" : "+") + Math.abs(pct) + " % vs. Median)";
+}
+
 // "online seit" — relative date from an ISO timestamp.
 function fmtAge(iso) {
   if (!iso) return "";
@@ -91,27 +98,25 @@ async function isBlocked(l, blockwords) {
 
 // Caption for a listing card (used for photo + text fallback).
 // Header trägt prominent die Flagge der Quelle — 🇨🇭 für AS24, 🇩🇪 für kleinanzeigen/mobile.
-function buildCaption(l, searchLabel, sc) {
+export function buildCaption(l, searchLabel, sc) {
   const de = isDeSource(l.source);
   let header;
   if (de) {
     header = flagFor(l.source) + " *" + sourceLabel(l.source) + "* · 🔧 Tuning-Fund";
   } else {
-    const note = sc.discount
-      ? "  (" + (sc.discount >= 0 ? "+" : "") + Math.round(sc.discount * 100) + "% vs. Median)"
-      : "";
+    const note = medianNote(sc.discount);
     header = flagFor(l.source) + " " + sc.label + note;
   }
   const priceLine = "💰 " + (de ? fmtEurChf(l.price) : fmtPrice(l.price));
-  const lines = [header, "*" + l.title + "*", priceLine];
+  const lines = [header, bold(l.title), priceLine];
   const spec = specLine(l);
   if (spec) lines.push(spec);
   const meta = [];
-  if (l.location) meta.push("📍 " + l.location);
+  if (l.location) meta.push("📍 " + escapeMd(l.location));
   const age = fmtAge(l.created);
   if (age) meta.push("🕐 online " + age);
   if (meta.length) lines.push(meta.join("  ·  "));
-  lines.push("🔎 _" + searchLabel + "_");
+  lines.push("🔎 " + escapeMd(searchLabel));
   lines.push("[➜ Inserat ansehen](" + l.url + ")");
   return lines.join("\n");
 }
@@ -141,16 +146,16 @@ async function sendPriceDropCard(env, tgApi, chatId, l, searchLabel, oldPrice) {
   const pct = Math.round((diff / oldPrice) * 100);
   const lines = [
     flagFor(l.source) + " 📉 *Preis gesenkt* (−" + pct + "%)",
-    "*" + l.title + "*",
+    bold(l.title),
     "~" + oldTxt + "~  →  💰 *" + newTxt + "*",
     "🟢 " + diffTxt + " günstiger",
   ];
   const spec = specLine(l);
   if (spec) lines.push(spec);
   const meta = [];
-  if (l.location) meta.push("📍 " + l.location);
+  if (l.location) meta.push("📍 " + escapeMd(l.location));
   if (meta.length) lines.push(meta.join("  ·  "));
-  lines.push("🔎 _" + searchLabel + "_");
+  lines.push("🔎 " + escapeMd(searchLabel));
   lines.push("[➜ Inserat ansehen](" + l.url + ")  ·  ↩️ _/mehrinfo als Antwort_");
   const caption = lines.join("\n");
   const kb = keyboard([[{ text: "⭐ Merken", data: "fav:" + l.uid }]]);
@@ -189,11 +194,11 @@ export async function sendListingsPage(env, tgApi, chatId, search, startIndex, t
     listings = (c && c.listings) || [];
     const min = c ? Math.round((Date.now() - c.updated) / 60000) : null;
     const age = min == null ? "—" : (min < 60 ? "vor " + min + " Min" : "vor " + Math.round(min / 60) + " Std");
-    header = "🇩🇪 *" + search.label + "* — " + listings.length + " Tuning-Treffer · Stand: " + age;
+    header = "🇩🇪 " + bold(search.label) + " — " + listings.length + " Tuning-Treffer · Stand: " + age;
   } else {
     listings = await fetchListings(search, 250); // AS24, PRICE ASC
     med = median(listings.map((l) => l.price));
-    header = "🇨🇭 *" + search.label + "* — " + listings.length + " Treffer · Median " +
+    header = "🇨🇭 " + bold(search.label) + " — " + listings.length + " Treffer · Median " +
       (med ? fmtPrice(Math.round(med)) : "—");
   }
   if (startIndex === 0) await tgApi.sendMessage(chatId, header);
@@ -247,7 +252,7 @@ export async function seedSearch(env, search) {
 
 // Text der zusammengefassten Heartbeat-Statusmeldung. Zählt die leeren Checks in
 // Folge hoch und zeigt, wie lange schon nichts Neues kam.
-function heartbeatText(count, since, now) {
+export function heartbeatText(count, since, now, failed = 0, total = 0) {
   const mins = Math.max(0, Math.round((now - since) / 60000));
   let span;
   if (mins < 60) span = "seit " + mins + " Min";
@@ -256,8 +261,12 @@ function heartbeatText(count, since, now) {
     span = "seit " + h + " Std" + (m ? " " + m + " Min" : "");
   }
   const checkWord = count <= 1 ? "1. Check" : count + ". Check in Folge";
+  if (failed && failed === total) {
+    return "⚠️ AutoScout24 war gerade nicht erreichbar. Ich versuche es in ~30 Min. wieder.";
+  }
+  const warn = failed ? "\n⚠️ " + failed + " von " + total + " Suchen konnte ich nicht abrufen." : "";
   return "😴 Noch nichts Neues — " + checkWord + " ohne Treffer (" + span + ").\n" +
-         "Ich scanne weiter, nächster Check in ~30 Min. 🔄";
+         "Ich scanne weiter, nächster Check in ~30 Min. 🔄" + warn;
 }
 
 // Cron scan: alert on genuinely new, non-blocked listings + price drops (photo cards).
@@ -285,6 +294,7 @@ export async function scanAndAlert(env, tgApi, chatId) {
   const budget = { left: 46 }; // Worker free-tier subrequest guard
   let sent = 0;
   let drops = 0;
+  let failed = 0; // Suchen, die AutoScout24 nicht beantwortet hat
   let truncated = false;
   outer: for (const search of searches) {
     let listings;
@@ -292,6 +302,8 @@ export async function scanAndAlert(env, tgApi, chatId) {
       budget.left -= 1;
       listings = await fetchListings(search, 250);
     } catch (e) {
+      failed++;
+      console.error("AutoScout24-Abruf fehlgeschlagen:", search.label, String(e));
       continue;
     }
     const med = median(listings.map((l) => l.price));
@@ -352,7 +364,7 @@ export async function scanAndAlert(env, tgApi, chatId) {
     // Nichts Neues → eine hochzählende Statusmeldung neu setzen.
     const count = (hb.count || 0) + 1;
     const since = hb.since || now;
-    const res = await tgApi.sendMessage(chatId, heartbeatText(count, since, now));
+    const res = await tgApi.sendMessage(chatId, heartbeatText(count, since, now, failed, searches.length));
     const msgId = res && res.ok && res.result ? res.result.message_id : null;
     await saveHeartbeat(env, { msgId, count, since, lastHit: hb.lastHit });
   }

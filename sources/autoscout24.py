@@ -12,6 +12,8 @@ Filter schema lives under "query":
 Sort types: CREATED_DATE, PRICE, MILEAGE, FIRST_REGISTRATION_DATE, HORSE_POWER, RELEVANCE
 """
 from __future__ import annotations
+import re
+import unicodedata
 import truststore; truststore.inject_into_ssl()   # use Windows cert store (TLS-intercept machine)
 import requests
 from core import Listing
@@ -52,6 +54,19 @@ def _build_query(profile) -> dict:
     return q
 
 
+def _slugify(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "")
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = re.sub(r"[.'’]", "", s)          # "1.4" -> "14"
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", s)).strip("-")
+
+
+def _listing_url(title: str, lid: str) -> str:
+    """AS24 braucht heute /de/d/<slug>-<id>; ohne Slug landet man auf der Startseite."""
+    slug = _slugify(title)
+    return f"https://www.autoscout24.ch/de/d/{slug + '-' if slug else ''}{lid}"
+
+
 def _to_listing(item: dict) -> Listing:
     seller = item.get("seller") or {}
     loc = " ".join(str(x) for x in [seller.get("zipCode", ""), seller.get("city", "")]).strip()
@@ -66,7 +81,7 @@ def _to_listing(item: dict) -> Listing:
     return Listing(
         source="autoscout24",
         listing_id=lid,
-        url=f"https://www.autoscout24.ch/de/d/{lid}",
+        url=_listing_url(title, lid),
         title=title or f"Listing {lid}",
         price=int(item["price"]) if item.get("price") is not None else None,
         year=item.get("firstRegistrationYear"),

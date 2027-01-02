@@ -481,6 +481,12 @@ def scrape_mobile(pg, search, limit=30):
             return out;
         }""")
 
+    # Gar keine Inserate heisst hier: Sperrseite oder neues Seitenlayout. Als "nicht
+    # erreichbar" melden, sonst sieht ein toter Abruf wie ein normaler Lauf aus.
+    if not rows:
+        print(f"     [mobile.de] title={title[:60]!r} ohne Inserate", flush=True)
+        return None
+
     out = []
     seen_ids = set()
     for r in rows:

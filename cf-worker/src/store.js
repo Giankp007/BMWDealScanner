@@ -1,5 +1,7 @@
 // KV-backed storage: active searches, seen-listing dedup, transient chat state.
 
+import { repairListingUrl } from "./autoscout24.js";
+
 const SEARCHES = "searches";
 const SEEN = "seen";
 
@@ -76,7 +78,7 @@ const FAVORITES = "favorites";
 
 export async function getFavorites(env) {
   const raw = await env.BMW_KV.get(FAVORITES);
-  return raw ? JSON.parse(raw) : [];
+  return raw ? JSON.parse(raw).map(repairListingUrl) : [];
 }
 export async function isFavorite(env, uid) {
   return (await getFavorites(env)).some((f) => f.uid === uid);
@@ -102,7 +104,7 @@ export async function cacheListing(env, l) {
 }
 export async function getCachedListing(env, uid) {
   const raw = await env.BMW_KV.get("lc:" + uid);
-  return raw ? JSON.parse(raw) : null;
+  return raw ? repairListingUrl(JSON.parse(raw)) : null;
 }
 
 // --- ricardo cache (filled by the browser-scraper companion) ---
@@ -192,7 +194,7 @@ export async function savePrices(env, prices) {
 const PRICEDROPS = "pricedrops";
 export async function getPriceDrops(env) {
   const raw = await env.BMW_KV.get(PRICEDROPS);
-  return raw ? JSON.parse(raw) : [];
+  return raw ? JSON.parse(raw).map(repairListingUrl) : [];
 }
 export async function addPriceDrop(env, drop) {
   const all = await getPriceDrops(env);

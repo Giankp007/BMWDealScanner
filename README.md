@@ -72,7 +72,7 @@ Jede Karte kommt mit Bild, Preis, Eckdaten, Deal-Einschätzung und Direktlink �
 | **AutoScout24.ch** | 🇨🇭 | ✅ **Hauptquelle, sehr stabil** | interne JSON-API (kein Browser nötig) |
 | **ricardo.ch** | 🇨🇭 | 🟡 Best-effort | echter Browser (Playwright); Cloudflare blockt zeitweise |
 | **kleinanzeigen.de** | 🇩🇪 | 🟡 Best-effort, Tuning-gefiltert | echter Browser (Playwright) |
-| **mobile.de** | 🇩🇪 | 🟡 Best-effort (Pool für `/mobile`) | echter Browser (Playwright) |
+| **mobile.de** | 🇩🇪 | 🔴 Liefert zurzeit nichts (Bot-Sperre), wird als „nicht erreichbar“ gemeldet | echter Browser (Playwright) |
 | **Facebook Marketplace** | 🌍 | ⚪ Optional, eingebaut | Browser + Login-Cookie |
 
 > **Warum „Best-effort"?** ricardo/kleinanzeigen/mobile schützen sich gegen Bots und blockieren Rechenzentrums-IPs zeitweise. Der Scanner erkennt das, **überspringt** die Quelle sauber und versucht es beim nächsten Lauf erneut – ohne Absturz, ohne Falschmeldung. AutoScout24 läuft über eine saubere API und ist praktisch immer erreichbar.
@@ -102,7 +102,7 @@ Drei Bausteine, die zusammenspielen – alle im Gratis-Kontingent:
    ┌───────────────┴───────────────────────────────────────────────┐
    │        🤖  GITHUB ACTIONS  ·  Browser-Scraper (Playwright)      │
    │  ricardo.ch · kleinanzeigen.de · mobile.de · (Facebook)       │
-   │            alle 30 Min  →  neue Treffer direkt per Telegram     │
+   │       mehrmals täglich  →  neue Treffer direkt per Telegram     │
    └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -189,7 +189,7 @@ https://<dein-worker>.workers.dev/init?key=<DEIN_WEBHOOK_SECRET>
    | `WORKER_SECRET` | **derselbe** Wert wie `WEBHOOK_SECRET` oben |
    | `FB_COOKIE` | *(optional)* dein Facebook-Login-Cookie |
 3. **Empfohlen: Repo öffentlich stellen** (*Settings → General → Visibility*). Öffentliche Repos haben **unbegrenzte** Actions-Minuten → garantiert gratis. *(Deine Secrets bleiben verschlüsselt und sind nie im Code.)*
-4. Fertig – `.github/workflows/browser-scan.yml` läuft automatisch alle 30 Min.
+4. Fertig – `.github/workflows/browser-scan.yml` läuft automatisch. Der Cron steht auf 30 Min., GitHub lässt geplante Läufe aber oft aus: In der Praxis sind es etwa drei bis vier pro Tag.
 
 ### 4️⃣ Loslegen
 Im Telegram-Bot **`/addcar`** tippen und deine erste Suche zusammenklicken. 🎉
@@ -243,7 +243,7 @@ browser-scraper/        🤖 GitHub-Actions-Scraper (Playwright)
   tuning.py             Tuning-Verdacht-Filter (~80 Keywords + PS-Schwelle)
 
 .github/workflows/
-  browser-scan.yml      Cron alle 30 Min für den Browser-Arm
+  browser-scan.yml      Cron für den Browser-Arm (real etwa 3–4× pro Tag)
 
 config.yaml             Profile für die lokale Python-Variante (startet leer)
 scanner.py / sources/   🖥️ eigenständige lokale CLI-Variante (nur AutoScout24)

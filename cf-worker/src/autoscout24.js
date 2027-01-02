@@ -37,6 +37,37 @@ function buildQuery(search) {
 
 const IMG_BASE = "https://listing-images.autoscout24.ch/";
 
+// --- Detail-URL ---------------------------------------------------------
+// AS24 hat das Format geändert: früher /de/d/<id>, heute /de/d/<slug>-<id>.
+// Die reine ID-Variante leitet stumm auf die Startseite um — die Links in
+// älteren Karten sind deshalb tot. Der Slug ist "Marke + versionFullName",
+// kleingeschrieben; Punkte und Apostrophe fallen ersatzlos weg ("1.4" → "14"),
+// Akzente werden entblättert ("Coupé" → "coupe"), alles andere wird zu "-".
+// Regel gegen 60 URLs aus der AS24-Sitemap verifiziert (100 % Treffer).
+export function slugify(s) {
+  return String(s || "")
+    .normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[.'’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// title = "BMW 335i Coupé", id = 12345 → .../de/d/bmw-335i-coupe-12345
+export function listingUrl(title, id) {
+  const slug = slugify(title);
+  return "https://www.autoscout24.ch/de/d/" + (slug ? slug + "-" : "") + id;
+}
+
+// Repariert alte, im KV gespeicherte Inserate (url ohne Slug) beim Lesen —
+// spart eine KV-Migration. Nur AS24; DE-Quellen bleiben unangetastet.
+export function repairListingUrl(l) {
+  if (!l || l.source !== "autoscout24" || !l.title) return l;
+  if (!/\/de\/d\/\d+(?:[?#]|$)/.test(l.url || "")) return l;
+  const id = String(l.url).match(/\/de\/d\/(\d+)/)[1];
+  return { ...l, url: listingUrl(l.title, id) };
+}
+
 function imageUrl(item) {
   const imgs = item.images || [];
   if (!imgs.length) return "";
@@ -51,11 +82,12 @@ function toListing(item) {
   const loc = [seller.zipCode || "", seller.city || ""].join(" ").trim();
   const make = (item.make || {}).name || "";
   const id = String(item.id);
+  const title = (make + " " + (item.versionFullName || "")).trim();
   return {
     source: "autoscout24",
     uid: "autoscout24:" + id,
-    url: "https://www.autoscout24.ch/de/d/" + id,
-    title: (make + " " + (item.versionFullName || "")).trim() || "Listing " + id,
+    url: listingUrl(title, id),
+    title: title || "Listing " + id,
     price: item.price != null ? Math.round(item.price) : null,
     year: item.firstRegistrationYear || null,
     mileage: item.mileage != null ? item.mileage : null,

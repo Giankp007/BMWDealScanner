@@ -1,8 +1,19 @@
 """Telegram notifications (with console fallback when not configured)."""
 from __future__ import annotations
+import re
 import truststore; truststore.inject_into_ssl()
 import requests
 from core import Listing
+
+
+def escape_md(s) -> str:
+    """Telegram-Markdown: Sonderzeichen in Titeln sonst = Nachricht abgelehnt."""
+    return re.sub(r"([_*`\[])", r"\\\1", str(s or ""))
+
+
+def bold(s) -> str:
+    """In *fett* wirkt kein Backslash, darum den Stern im Text weglassen."""
+    return f"*{str(s or '').replace('*', '').strip() or '–'}*"
 
 
 def _fmt_price(p):
@@ -11,11 +22,13 @@ def _fmt_price(p):
 
 def build_message(listing: Listing, profile_name: str, score: dict) -> str:
     median_note = ""
-    if score.get("discount"):
-        median_note = f"  ({score['discount']*100:+.0f}% vs. Median)"
+    # discount > 0 heisst "unter Median", angezeigt wird das als Minus.
+    pct = round((score.get("discount") or 0) * 100)
+    if pct:
+        median_note = f"  ({'−' if pct > 0 else '+'}{abs(pct)} % vs. Median)"
     parts = [
         f"{score['label']}{median_note}",
-        f"*{listing.title}*",
+        bold(listing.title),
         f"💰 {_fmt_price(listing.price)}",
     ]
     spec = []
@@ -23,9 +36,9 @@ def build_message(listing: Listing, profile_name: str, score: dict) -> str:
     if listing.mileage is not None: spec.append(f"🛣 {listing.mileage:,}".replace(",", "'") + " km")
     if listing.horsepower: spec.append(f"⚙ {listing.horsepower} PS")
     if spec: parts.append("  ".join(spec))
-    if listing.location: parts.append(f"📍 {listing.location}")
-    parts.append(f"🔎 _{profile_name}_ · {listing.source}")
-    parts.append(listing.url)
+    if listing.location: parts.append(f"📍 {escape_md(listing.location)}")
+    parts.append(f"🔎 {escape_md(profile_name)} · {listing.source}")
+    parts.append(escape_md(listing.url))
     return "\n".join(parts)
 
 

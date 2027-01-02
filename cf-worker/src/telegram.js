@@ -1,5 +1,10 @@
 // Minimal Telegram Bot API helpers for Cloudflare Workers.
 
+// Telegram-Markdown (alte Variante): Ausserhalb von *fett* maskiert ein Backslash die
+// Sonderzeichen. Innerhalb geht das nicht, dort muss der Stern selbst weg.
+export const escapeMd = (s) => String(s ?? "").replace(/([_*`[])/g, "\\$1");
+export const bold = (s) => "*" + (String(s ?? "").replace(/\*/g, "").trim() || "–") + "*";
+
 export function tg(token) {
   const base = "https://api.telegram.org/bot" + token + "/";
   const call = async (method, payload) => {

@@ -131,6 +131,16 @@ def _fb_cookies(raw):
     return out
 
 
+def escape_md(s):
+    """Sonderzeichen für Telegram-Markdown maskieren (ausserhalb von *fett*)."""
+    return re.sub(r"([_*`\[])", r"\\\1", str(s or ""))
+
+
+def bold(s):
+    """In *fett* wirkt kein Backslash, darum den Stern im Text weglassen."""
+    return f"*{str(s or '').replace('*', '').strip() or '–'}*"
+
+
 def fmt_price(p):
     return f"CHF {p:,}".replace(",", "'") if p else "Preis k.A."
 
@@ -140,6 +150,14 @@ def fmt_eur_chf(p):
     eur = f"€ {p:,}".replace(",", "'")
     chf = int(round((p * EUR_TO_CHF) / 100) * 100)
     return f"{eur}  (≈ CHF {chf:,})".replace(",", "'")
+
+
+def horsepower_in(text):
+    """Erste PS-Angabe im Text, sonst kW umgerechnet, sonst None."""
+    m = re.search(r"\b(\d{2,4})\s*PS\b", text, re.I)
+    if m: return int(m.group(1))
+    m = re.search(r"\b(\d{2,3})\s*kW\b", text, re.I)
+    return round(int(m.group(1)) * 1.35962) if m else None
 
 
 def matches(listing, search, blockwords):
@@ -153,17 +171,25 @@ def matches(listing, search, blockwords):
     text = listing["title"].lower()
     if any(w in text for w in blockwords):
         return False
+    # ricardo liefert keine eigenen Felder für PS und Baujahr. Steht eine Angabe im
+    # Inserat und liegt sie unter dem Wunsch, fällt es weg. Ohne Angabe bleibt es drin.
+    hp = horsepower_in(listing["title"] + " | " + (listing.get("text") or ""))
+    if search.get("minHp") and hp and hp < search["minHp"]:
+        return False
+    year = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", listing["title"])
+    if search.get("minYear") and year and int(year.group(1)) < search["minYear"]:
+        return False
     return True
 
 
 def send_card(listing, label):
     src = listing["source"]
     cap = [f"🆕 *Neuer Treffer* · {src}",
-           f"*{listing['title']}*",
+           bold(listing["title"]),
            f"💰 {fmt_price(listing['price'])}"]
     if listing.get("date"): cap.append(f"🕐 {listing['date']}")
-    if listing.get("location"): cap.append(f"📍 {listing['location']}")
-    cap.append(f"🔎 _{label}_")
+    if listing.get("location"): cap.append(f"📍 {escape_md(listing['location'])}")
+    cap.append(f"🔎 {escape_md(label)}")
     cap.append(f"[➜ Inserat ansehen]({listing['url']})")
     text = "\n".join(cap)
     api = f"https://api.telegram.org/bot{BOT}/"
@@ -181,7 +207,7 @@ def send_de_card(listing, label):
     """DE-Variante mit 🇩🇪 prominent + EUR/CHF + 🔧 Tuning-Label."""
     src = "kleinanzeigen.de" if listing["source"] == "kleinanzeigen" else "mobile.de"
     cap = [f"🇩🇪 *{src}* · 🔧 Tuning-Fund",
-           f"*{listing['title']}*",
+           bold(listing["title"]),
            f"💰 {fmt_eur_chf(listing.get('price'))}"]
     spec = []
     if listing.get("year"): spec.append(f"📅 {listing['year']}")
@@ -190,8 +216,8 @@ def send_de_card(listing, label):
     if listing.get("horsepower"): spec.append(f"⚙ {listing['horsepower']} PS")
     if spec: cap.append("  ".join(spec))
     if listing.get("date"): cap.append(f"🕐 {listing['date']}")
-    if listing.get("location"): cap.append(f"📍 {listing['location']}")
-    cap.append(f"🔎 _{label}_")
+    if listing.get("location"): cap.append(f"📍 {escape_md(listing['location'])}")
+    cap.append(f"🔎 {escape_md(label)}")
     cap.append(f"[➜ Inserat ansehen]({listing['url']})")
     text = "\n".join(cap)
     api = f"https://api.telegram.org/bot{BOT}/"

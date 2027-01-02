@@ -1,6 +1,6 @@
 // Telegram command + callback handling (interactive menus).
-import { keyboard, chunk } from "./telegram.js";
-import { fetchModels, fetchMakes, fetchListingDetail } from "./autoscout24.js";
+import { keyboard, chunk, escapeMd, bold } from "./telegram.js";
+import { fetchModels, fetchMakes, fetchListingDetail, listingUrl } from "./autoscout24.js";
 import {
   getSearches, addSearch, removeSearch, updateSearch,
   getBlockwords, addBlockword, removeBlockword,
@@ -999,7 +999,7 @@ async function sendZeigMenu(env, tgApi, chatId) {
 }
 
 function ricardoCaption(l, label) {
-  const lines = ["🟡 ricardo", "*" + l.title + "*", "💰 " + fmtPrice(l.price)];
+  const lines = ["🟡 ricardo", bold(l.title), "💰 " + fmtPrice(l.price)];
   if (l.date) lines.push("🕐 " + l.date);
   if (l.location) lines.push("📍 " + l.location);
   lines.push("🔎 _" + label + "_");
@@ -1063,7 +1063,7 @@ async function sendDeals(env, tgApi, chatId) {
 // /mobile — kuratierter mobile.de-Pool aus dem Scraper-Cache (keine Auto-Alerts).
 function mobileCaption(l, label) {
   const lines = ["🇩🇪 *mobile.de* · 🔧 Tuning"];
-  lines.push("*" + l.title + "*");
+  lines.push(bold(l.title));
   // mobile.de-Preise sind EUR; "≈ CHF" als Hinweis
   if (l.price != null) {
     const eur = "€ " + l.price.toLocaleString("de-CH").replace(/,/g, "'");
@@ -1134,7 +1134,6 @@ const COLOR_DE = {
 const ARR_DE = { "in-line": "Reihe", inline: "Reihe", v: "V", boxer: "Boxer", w: "W", radial: "Radial" };
 
 function de(map, key) { return key ? (map[key] || key) : null; }
-function escapeMd(s) { return String(s || "").replace(/([_*`\[\]])/g, "\\$1"); }
 function chf(n) {
   return n != null ? "CHF " + Math.round(n).toLocaleString("de-CH").replace(/,/g, "'") : null;
 }
@@ -1149,15 +1148,18 @@ function uidFromMessage(m) {
     if (d.startsWith("fav:")) return d.slice(4);
     if (d.startsWith("uf:")) return d.slice(3);
   }
+  // Die ID steht am Ende der Detail-URL, davor der (optionale) Slug:
+  // /de/d/bmw-335i-12345 — und bei Altkarten ohne Slug nur /de/d/12345.
+  const RE = /autoscout24\.ch\/de\/d\/(?:[a-z0-9-]*-)?(\d+)/i;
   const ents = m.caption_entities || m.entities || [];
   for (const e of ents) {
     if (e.type === "text_link" && e.url) {
-      const mt = e.url.match(/autoscout24\.ch\/de\/d\/(\d+)/);
+      const mt = e.url.match(RE);
       if (mt) return "autoscout24:" + mt[1];
     }
   }
   const txt = m.caption || m.text || "";
-  const mt = txt.match(/autoscout24\.ch\/de\/d\/(\d+)/);
+  const mt = txt.match(RE);
   if (mt) return "autoscout24:" + mt[1];
   return null;
 }
@@ -1170,8 +1172,10 @@ function buildDetailCaption(d, cached) {
   const title = (cached && cached.title) ||
     [make, model, ver].filter(Boolean).join(" ").trim() || "Inserat";
   const id = String(d.id);
-  const url = (cached && cached.url) || "https://www.autoscout24.ch/de/d/" + id;
-  const lines = ["🇨🇭 *" + escapeMd(title) + "*"];
+  // Slug direkt aus den Detaildaten bauen (Marke + Version) — zuverlässiger als
+  // eine evtl. veraltete URL aus dem Cache.
+  const url = listingUrl((make + " " + ver).trim() || title, id);
+  const lines = ["🇨🇭 " + bold(title)];
 
   let priceLine = "💰 " + (chf(d.price) || "Preis k.A.");
   if (d.previousPrice && d.previousPrice > d.price) priceLine += "  (war " + chf(d.previousPrice) + ")";
@@ -1254,7 +1258,7 @@ async function sendMehrinfo(env, tgApi, chatId, replyMsg) {
         "🇩🇪 Für dieses Inserat habe ich keine erweiterten Daten (DE-Quelle ohne Detail-API). " +
         "Öffne es direkt über den Link in der Karte.");
     }
-    const lines = ["🇩🇪 *" + escapeMd(cached.title || "Inserat") + "*"];
+    const lines = ["🇩🇪 " + bold(cached.title || "Inserat")];
     if (cached.price != null) lines.push("💰 € " + cached.price.toLocaleString("de-CH").replace(/,/g, "'"));
     const sp = [];
     if (cached.year) sp.push("📅 " + cached.year);
@@ -1278,7 +1282,7 @@ async function sendMehrinfo(env, tgApi, chatId, replyMsg) {
   await tgApi.sendMessage(chatId, "🔎 Hole das komplette Inserat …");
   const d = await fetchListingDetail(id);
   if (!d) {
-    const link = cached ? cached.url : "https://www.autoscout24.ch/de/d/" + id;
+    const link = (cached && cached.url) || listingUrl(cached && cached.title, id);
     return tgApi.sendMessage(chatId,
       "Konnte die Detaildaten gerade nicht laden (Inserat evtl. offline). [Hier öffnen](" + link + ").");
   }
@@ -1400,7 +1404,7 @@ async function sendPriceDrops(env, tgApi, chatId) {
     const ago = mins < 60 ? "vor " + mins + " Min" : (mins < 1440 ? "vor " + Math.round(mins / 60) + " Std" : "vor " + Math.round(mins / 1440) + " Tg");
     const cap = [
       (isDe ? "🇩🇪" : "🇨🇭") + " 📉 *−" + pct + "%*  ·  " + ago,
-      "*" + escapeMd(dr.title || "Inserat") + "*",
+      bold(dr.title || "Inserat"),
       "~" + fmt(dr.old) + "~  →  💰 *" + fmt(dr.new) + "*",
       "🔎 _" + (dr.searchLabel || "") + "_",
       "[➜ Inserat ansehen](" + dr.url + ")  ·  ↩️ _/mehrinfo als Antwort_",
